@@ -95,12 +95,12 @@ class AndroidNotaPedidoPdfService(
         var y = 48f
 
         fun desenharCabecalhoTabela(c: Canvas, yAtual: Float): Float {
-            c.drawRect(margem, yAtual - 14f, larguraPagina - margem, yAtual + 8f, paintFundoCabecalho)
+            c.drawRect(margem, yAtual - 13f, larguraPagina - margem, yAtual + 7f, paintFundoCabecalho)
             c.drawText("PRODUTO", colProduto, yAtual, paintTextoNegrito)
             c.drawText("QTD", colQtd, yAtual, paintDireitaNegrito)
             c.drawText("V. UNIT.", colUnitario, yAtual, paintDireitaNegrito)
             c.drawText("SUBTOTAL", colSubtotal, yAtual, paintDireitaNegrito)
-            return yAtual + 22f
+            return yAtual + 24f
         }
 
         fun novaPagina() {
@@ -153,21 +153,25 @@ class AndroidNotaPedidoPdfService(
 
         for (item in dados.itens) {
             val linhasNome = quebrarTexto(item.nomeProdutoNaVenda, paintTexto, larguraColProduto)
-            val alturaLinha = (linhasNome.size * 14f) + 8f
+            val alturaBloco = ((linhasNome.size - 1) * 14f) + 8f
 
-            if (y + alturaLinha > alturaPagina - 90f) {
+            if (y + alturaBloco > alturaPagina - 90f) {
                 novaPagina()
             }
 
             linhasNome.forEachIndexed { index, linhaTexto ->
                 canvas.drawText(linhaTexto, colProduto, y + (index * 14f), paintTexto)
             }
-            canvas.drawText(item.quantidade.toString(), colQtd, y, paintDireita)
+            canvas.drawText("${item.quantidade} ${item.unidadeNaVenda}", colQtd, y, paintDireita)
             canvas.drawText(item.valorUnitarioCentavos.formatarReais(), colUnitario, y, paintDireita)
             canvas.drawText(item.subtotalCentavos.formatarReais(), colSubtotal, y, paintDireita)
 
-            y += alturaLinha
-            canvas.drawLine(margem, y - 6f, larguraPagina - margem, y - 6f, paintLinha)
+            val yUltimaLinhaTexto = y + ((linhasNome.size - 1) * 14f)
+            val yLinhaDivisoria = yUltimaLinhaTexto + 8f
+            canvas.drawLine(margem, yLinhaDivisoria, larguraPagina - margem, yLinhaDivisoria, paintLinha)
+
+            // Desce 16f a partir da linha divisória para dar folga acima do próximo item
+            y = yLinhaDivisoria + 16f
         }
 
         // 4. Valor Total e Observações

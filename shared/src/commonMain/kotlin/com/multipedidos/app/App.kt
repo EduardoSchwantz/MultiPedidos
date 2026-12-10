@@ -1,47 +1,121 @@
 package com.multipedidos.app
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeContentPadding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import org.jetbrains.compose.resources.painterResource
+import com.multipedidos.app.data.local.entity.ClienteEntity
+import com.multipedidos.app.data.local.entity.PedidoCompleto
+import com.multipedidos.app.data.repository.MultiPedidosRepository
+import com.multipedidos.app.platform.NotaPedidoPdfService
+import com.multipedidos.app.ui.ClientesScreen
+import com.multipedidos.app.ui.HistoricoPedidosScreen
+import com.multipedidos.app.ui.MontarPedidoScreen
+import com.multipedidos.app.ui.ProdutosScreen
+import kotlinx.coroutines.launch
 
-import multipedidos.shared.generated.resources.Res
-import multipedidos.shared.generated.resources.compose_multiplatform
+private enum class AbaPrincipal(val titulo: String) {
+    CLIENTES("Clientes"),
+    PRODUTOS("Produtos"),
+    PEDIDOS("Pedidos")
+}
 
 @Composable
-@Preview
-fun App() {
+fun App(
+    repository: MultiPedidosRepository,
+    pdfService: NotaPedidoPdfService
+) {
     MaterialTheme {
-        var showContent by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .safeContentPadding()
-                .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Button(onClick = { showContent = !showContent }) {
-                Text("Click me!")
-            }
-            AnimatedVisibility(showContent) {
-                val greeting = remember { Greeting().greet() }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+        val snackbarHostState = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+
+        var abaAtual by remember { mutableStateOf(AbaPrincipal.CLIENTES) }
+        var clienteSelecionado: ClienteEntity? by remember { mutableStateOf(null) }
+        var pedidoEmEdicao: PedidoCompleto? by remember { mutableStateOf(null) }
+
+        val pedidoParaEditar = pedidoEmEdicao
+        val clienteParaPedido = pedidoParaEditar?.cliente ?: clienteSelecionado
+
+        if (clienteParaPedido != null) {
+            MontarPedidoScreen(
+                cliente = clienteParaPedido,
+                repository = repository,
+                pdfService = pdfService,
+                pedidoParaEditar = pedidoParaEditar,
+                onVoltar = {
+                    clienteSelecionado = null
+                    pedidoEmEdicao = null
+                },
+                onPedidoEmitido = { mensagem ->
+                    clienteSelecionado = null
+                    pedidoEmEdicao = null
+                    abaAtual = AbaPrincipal.PEDIDOS
+                    scope.launch { snackbarHostState.showSnackbar(mensagem) }
+                },
+                onPedidoExcluido = { mensagem ->
+                    clienteSelecionado = null
+                    pedidoEmEdicao = null
+                    abaAtual = AbaPrincipal.PEDIDOS
+                    scope.launch { snackbarHostState.showSnackbar(mensagem) }
+                }
+            )
+        } else {
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    NavigationBar {
+                        AbaPrincipal.entries.forEach { aba ->
+                            NavigationBarItem(
+                                selected = abaAtual == aba,
+                                onClick = { abaAtual = aba },
+                                icon = { Text(aba.titulo.take(1)) },
+                                label = { Text(aba.titulo) }
+                            )
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    Image(painterResource(Res.drawable.compose_multiplatform), null)
-                    Text("Compose: $greeting")
+                    when (abaAtual) {
+                        AbaPrincipal.CLIENTES -> ClientesScreen(
+                            repository = repository,
+                            onSelecionarCliente = { cliente ->
+                                pedidoEmEdicao = null
+                                clienteSelecionado = cliente
+                            }
+                        )
+                        AbaPrincipal.PRODUTOS -> ProdutosScreen(
+                            repository = repository
+                        )
+                        AbaPrincipal.PEDIDOS -> HistoricoPedidosScreen(
+                            repository = repository,
+                            pdfService = pdfService,
+                            onEditarPedido = { pedido ->
+                                clienteSelecionado = null
+                                pedidoEmEdicao = pedido
+                            },
+                            onMensagem = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
+                        )
+                    }
                 }
             }
         }

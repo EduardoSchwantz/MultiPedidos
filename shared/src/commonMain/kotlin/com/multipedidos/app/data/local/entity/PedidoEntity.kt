@@ -53,6 +53,7 @@ data class ItemPedidoEntity(
     val pedidoId: String,
     val produtoId: String,
     val nomeProdutoNaVenda: String,
+    val unidadeNaVenda: String = "UN",
     val quantidade: Int,
     val valorUnitarioCentavos: Long,
     val subtotalCentavos: Long

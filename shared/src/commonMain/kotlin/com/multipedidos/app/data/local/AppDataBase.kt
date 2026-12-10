@@ -4,7 +4,10 @@ import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.multipedidos.app.data.local.dao.ClienteDao
 import com.multipedidos.app.data.local.dao.PedidoDao
 import com.multipedidos.app.data.local.dao.ProdutoDao
@@ -22,7 +25,7 @@ import kotlinx.coroutines.IO
         PedidoEntity::class,
         ItemPedidoEntity::class
     ],
-    version = 1
+    version = 2
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -36,9 +39,24 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
     override fun initialize(): AppDatabase
 }
 
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE produtos ADD COLUMN unidadesPorCaixa INTEGER NOT NULL DEFAULT 1"
+        )
+        connection.execSQL(
+            "ALTER TABLE produtos ADD COLUMN categoria TEXT NOT NULL DEFAULT 'Geral'"
+        )
+        connection.execSQL(
+            "ALTER TABLE itens_pedido ADD COLUMN unidadeNaVenda TEXT NOT NULL DEFAULT 'UN'"
+        )
+    }
+}
+
 fun criarAppDatabase(builder: RoomDatabase.Builder<AppDatabase>): AppDatabase {
     return builder
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
+        .addMigrations(MIGRATION_1_2)
         .build()
 }

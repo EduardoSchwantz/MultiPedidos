@@ -1,25 +1,43 @@
 package com.multipedidos.app
-
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.tooling.preview.Preview
+import com.multipedidos.app.App
+import com.multipedidos.app.data.local.AppDatabase
+import com.multipedidos.app.data.local.criarAppDatabase
+import com.multipedidos.app.data.local.getDatabaseBuilder
+import com.multipedidos.app.data.repository.LocalMultiPedidosRepository
+import com.multipedidos.app.platform.AndroidNotaPedidoPdfService
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val database = obterDatabase(applicationContext)
+        val repository = LocalMultiPedidosRepository(database)
+        val pdfService = AndroidNotaPedidoPdfService(this)
+
         setContent {
-            App()
+            App(
+                repository = repository,
+                pdfService = pdfService
+            )
         }
     }
-}
 
-@Preview
-@Composable
-fun AppAndroidPreview() {
-    App()
+    companion object {
+        @Volatile
+        private var databaseInstance: AppDatabase? = null
+
+        private fun obterDatabase(context: android.content.Context): AppDatabase {
+            return databaseInstance ?: synchronized(this) {
+                databaseInstance ?: criarAppDatabase(getDatabaseBuilder(context)).also {
+                    databaseInstance = it
+                }
+            }
+        }
+    }
 }
