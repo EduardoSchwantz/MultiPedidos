@@ -80,7 +80,7 @@ Por motivos de segurança, o arquivo de configuração do Firebase não está ve
 
 1. Clone o repositório:
    ```bash
-   git clone [https://github.com/EduardoSchwantz/MultiPedidos.git](https://github.com/EduardoSchwantz/MultiPedidos.git)
+   git clone [[https://github.com/EduardoSchwantz/MultiPedidos.git]
    ```
 2. Crie um projeto no [Firebase Console](https://console.firebase.google.com/), ative **Authentication (E-mail/senha)** e o **Cloud Firestore**.
 3. Registre o aplicativo Android com o pacote `com.multipedidos.app`, baixe o arquivo `google-services.json` e coloque-o em:
@@ -96,5 +96,5 @@ Por motivos de segurança, o arquivo de configuração do Firebase não está ve
 
 Tem interesse em utilizar o **MultiPedidos** na sua empresa, solicitar uma conta de demonstração ou tirar dúvidas sobre o projeto? Entre em contato por e-mail:
 
-- **E-mail:** [seu-email@exemplo.com](mailto:seu-email@exemplo.com)
+- **E-mail:** [eduardo_schwantz@hotmail.com](mailto:eduardo_schwantz@hotmail.com)
 - **Desenvolvedor:** Eduardo Schwantz ([GitHub](https://github.com/EduardoSchwantz))
