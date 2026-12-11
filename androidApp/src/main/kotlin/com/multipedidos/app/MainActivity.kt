@@ -8,6 +8,7 @@ import com.multipedidos.app.data.local.AppDatabase
 import com.multipedidos.app.data.local.criarAppDatabase
 import com.multipedidos.app.data.local.getDatabaseBuilder
 import com.multipedidos.app.data.repository.LocalMultiPedidosRepository
+import com.multipedidos.app.platform.AndroidAppUpdateService
 import com.multipedidos.app.platform.AndroidCloudSyncService
 import com.multipedidos.app.platform.AndroidNotaPedidoPdfService
 
@@ -21,12 +22,14 @@ class MainActivity : ComponentActivity() {
         val repository = LocalMultiPedidosRepository(database)
         val pdfService = AndroidNotaPedidoPdfService(this)
         val cloudSyncService = AndroidCloudSyncService(database)
+        val appUpdateService = AndroidAppUpdateService(this)
 
         setContent {
             App(
                 repository = repository,
                 pdfService = pdfService,
-                cloudSyncService = cloudSyncService
+                cloudSyncService = cloudSyncService,
+                appUpdateService = appUpdateService
             )
         }
     }
