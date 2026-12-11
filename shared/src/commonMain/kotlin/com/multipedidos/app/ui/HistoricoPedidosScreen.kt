@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.multipedidos.app.data.local.entity.PedidoCompleto
 import com.multipedidos.app.data.repository.MultiPedidosRepository
 import com.multipedidos.app.platform.NotaPedidoPdfService
+import com.multipedidos.app.platform.UsuarioLogado
 import com.multipedidos.app.util.formatarDataHora
 import com.multipedidos.app.util.formatarReais
 import kotlinx.coroutines.launch
@@ -42,16 +44,33 @@ import kotlinx.coroutines.launch
 fun HistoricoPedidosScreen(
     repository: MultiPedidosRepository,
     pdfService: NotaPedidoPdfService,
+    usuario: UsuarioLogado,
+    sincronizando: Boolean,
+    onSincronizar: () -> Unit,
+    onSair: () -> Unit,
     onEditarPedido: (PedidoCompleto) -> Unit,
     onMensagem: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val pedidos by remember { repository.listarPedidos() }
-        .collectAsState(initial = emptyList())
+    val pedidos by remember(usuario.uid, usuario.ehAdmin) {
+        repository.listarPedidos(if (usuario.ehAdmin) null else usuario.uid)
+    }.collectAsState(initial = emptyList())
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Pedidos Emitidos") })
+            TopAppBar(
+                title = {
+                    Text(if (usuario.ehAdmin) "Pedidos (Admin)" else "Meus Pedidos")
+                },
+                actions = {
+                    TextButton(enabled = !sincronizando, onClick = onSincronizar) {
+                        Text(if (sincronizando) "Sync..." else "Sync")
+                    }
+                    TextButton(onClick = onSair) {
+                        Text("Sair")
+                    }
+                }
+            )
         }
     ) { innerPadding ->
         if (pedidos.isEmpty()) {

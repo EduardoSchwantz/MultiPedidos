@@ -36,4 +36,10 @@ interface ClienteDao {
         """
     )
     suspend fun removerLogicamente(id: String, agoraMillis: Long)
+
+    @Query("SELECT * FROM clientes WHERE pendenteSync = 1")
+    suspend fun listarPendentesSync(): List<ClienteEntity>
+
+    @Query("UPDATE clientes SET pendenteSync = 0 WHERE id = :id AND atualizadoEm = :atualizadoEm")
+    suspend fun marcarSincronizado(id: String, atualizadoEm: Long)
 }

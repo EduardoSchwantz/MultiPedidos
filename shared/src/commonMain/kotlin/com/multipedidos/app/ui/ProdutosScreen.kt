@@ -24,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -58,10 +59,81 @@ private val CATEGORIAS_SUGERIDAS = listOf(
     "Geral"
 )
 
+private data class ProdutoImportado(
+    val nome: String,
+    val valorCentavos: Long,
+    val unidade: String,
+    val unidadesPorCaixa: Int,
+    val categoria: String,
+    val idExistente: String?
+)
+
+private data class ResultadoAnaliseImportacao(
+    val validos: List<ProdutoImportado>,
+    val linhasInvalidas: List<String>
+)
+
+private fun analisarTextoImportacao(
+    texto: String,
+    existentes: List<ProdutoEntity>
+): ResultadoAnaliseImportacao {
+    val validos = mutableListOf<ProdutoImportado>()
+    val invalidas = mutableListOf<String>()
+
+    texto.lines().forEachIndexed { indice, linhaBruta ->
+        val linha = linhaBruta.trim()
+        if (linha.isEmpty() || linha.startsWith("#")) return@forEachIndexed
+
+        val partes = linha.split(";").map { it.trim() }
+        if (partes.firstOrNull().equals("nome", ignoreCase = true)) return@forEachIndexed
+
+        val nome = partes.getOrNull(0).orEmpty()
+        val precoLimpo = partes.getOrNull(1).orEmpty()
+            .replace("R$", "", ignoreCase = true)
+            .trim()
+        val centavos = precoLimpo.paraCentavosOuNull()
+
+        if (nome.isBlank() || centavos == null || centavos <= 0L) {
+            invalidas.add("Linha ${indice + 1}: $linha")
+            return@forEachIndexed
+        }
+
+        val unidade = partes.getOrNull(2).orEmpty().ifEmpty { "UN" }.uppercase()
+        val qtdBruta = partes.getOrNull(3).orEmpty().filter { it.isDigit() }.toIntOrNull() ?: 1
+        val unidadesPorCaixa = if (unidade == "CX" || unidade == "FD") {
+            qtdBruta.coerceAtLeast(1)
+        } else {
+            1
+        }
+        val categoria = partes.getOrNull(4).orEmpty().ifEmpty { "Geral" }
+        val existente = existentes.firstOrNull {
+            it.nome.trim().equals(nome, ignoreCase = true)
+        }
+
+        validos.add(
+            ProdutoImportado(
+                nome = nome,
+                valorCentavos = centavos,
+                unidade = unidade,
+                unidadesPorCaixa = unidadesPorCaixa,
+                categoria = categoria,
+                idExistente = existente?.id
+            )
+        )
+    }
+
+    return ResultadoAnaliseImportacao(validos = validos, linhasInvalidas = invalidas)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProdutosScreen(
-    repository: MultiPedidosRepository
+    repository: MultiPedidosRepository,
+    ehAdmin: Boolean,
+    sincronizando: Boolean,
+    onSincronizar: () -> Unit,
+    onSair: () -> Unit,
+    onDadosAlterados: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val produtos by remember { repository.listarProdutos() }
@@ -70,6 +142,8 @@ fun ProdutosScreen(
     var busca by remember { mutableStateOf("") }
     var categoriaSelecionada: String? by remember { mutableStateOf(null) }
     var exibirDialogo by remember { mutableStateOf(false) }
+    var exibirDialogoImportacao by remember { mutableStateOf(false) }
+    var resumoImportacao: String? by remember { mutableStateOf(null) }
     var produtoEmEdicao: ProdutoEntity? by remember { mutableStateOf(null) }
 
     val categoriasExistentes = remember(produtos) {
@@ -97,16 +171,28 @@ fun ProdutosScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Produtos") })
+            TopAppBar(
+                title = { Text(if (ehAdmin) "Produtos (Admin)" else "Produtos") },
+                actions = {
+                    TextButton(enabled = !sincronizando, onClick = onSincronizar) {
+                        Text(if (sincronizando) "Sync..." else "Sync")
+                    }
+                    TextButton(onClick = onSair) {
+                        Text("Sair")
+                    }
+                }
+            )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    produtoEmEdicao = null
-                    exibirDialogo = true
+            if (ehAdmin) {
+                FloatingActionButton(
+                    onClick = {
+                        produtoEmEdicao = null
+                        exibirDialogo = true
+                    }
+                ) {
+                    Text("+ Novo", modifier = Modifier.padding(horizontal = 16.dp))
                 }
-            ) {
-                Text("+ Novo", modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
     ) { innerPadding ->
@@ -116,6 +202,25 @@ fun ProdutosScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (ehAdmin) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${produtos.size} produto(s) no catálogo",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = { exibirDialogoImportacao = true }) {
+                        Text("Importar Lista")
+                    }
+                }
+            }
+
             if (produtos.isNotEmpty()) {
                 OutlinedTextField(
                     value = busca,
@@ -158,10 +263,10 @@ fun ProdutosScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (produtos.isEmpty()) {
-                            "Nenhum produto cadastrado.\nToque em \"+ Novo\" para adicionar."
-                        } else {
-                            "Nenhum produto encontrado neste filtro."
+                        text = when {
+                            produtos.isNotEmpty() -> "Nenhum produto encontrado neste filtro."
+                            ehAdmin -> "Nenhum produto cadastrado.\nToque em \"+ Novo\" ou \"Importar Lista\"."
+                            else -> "Nenhum produto disponível.\nToque em \"Sync\" para atualizar o catálogo."
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -212,28 +317,33 @@ fun ProdutosScreen(
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            produtoEmEdicao = produto
-                                            exibirDialogo = true
-                                        }
+                                if (ehAdmin) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
                                     ) {
-                                        Text("Editar")
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch { repository.removerProduto(produto.id) }
+                                        TextButton(
+                                            onClick = {
+                                                produtoEmEdicao = produto
+                                                exibirDialogo = true
+                                            }
+                                        ) {
+                                            Text("Editar")
                                         }
-                                    ) {
-                                        Text(
-                                            text = "Excluir",
-                                            color = MaterialTheme.colorScheme.error
-                                        )
+                                        TextButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    repository.removerProduto(produto.id)
+                                                    onDadosAlterados()
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "Excluir",
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -244,7 +354,7 @@ fun ProdutosScreen(
         }
     }
 
-    if (exibirDialogo) {
+    if (ehAdmin && exibirDialogo) {
         ProdutoFormDialog(
             produtoInicial = produtoEmEdicao,
             sugestoesCategoria = sugestoesCategoria,
@@ -260,10 +370,147 @@ fun ProdutosScreen(
                         idExistente = produtoEmEdicao?.id
                     )
                     exibirDialogo = false
+                    onDadosAlterados()
                 }
             }
         )
     }
+
+    if (ehAdmin && exibirDialogoImportacao) {
+        ImportarProdutosDialog(
+            produtosExistentes = produtos,
+            onDismiss = { exibirDialogoImportacao = false },
+            onConfirmarImportacao = { itens ->
+                scope.launch {
+                    var novos = 0
+                    var atualizados = 0
+                    for (item in itens) {
+                        repository.salvarProduto(
+                            nome = item.nome,
+                            valorUnitarioCentavos = item.valorCentavos,
+                            unidade = item.unidade,
+                            unidadesPorCaixa = item.unidadesPorCaixa,
+                            categoria = item.categoria,
+                            idExistente = item.idExistente
+                        )
+                        if (item.idExistente == null) novos++ else atualizados++
+                    }
+                    exibirDialogoImportacao = false
+                    onDadosAlterados()
+                    resumoImportacao = "$novos novo(s) e $atualizados atualizado(s) importados com sucesso!"
+                }
+            }
+        )
+    }
+
+    if (resumoImportacao != null) {
+        AlertDialog(
+            onDismissRequest = { resumoImportacao = null },
+            title = { Text("Importação Concluída") },
+            text = { Text(resumoImportacao!!) },
+            confirmButton = {
+                Button(onClick = { resumoImportacao = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ImportarProdutosDialog(
+    produtosExistentes: List<ProdutoEntity>,
+    onDismiss: () -> Unit,
+    onConfirmarImportacao: (List<ProdutoImportado>) -> Unit
+) {
+    var textoLista by remember { mutableStateOf("") }
+    var importando by remember { mutableStateOf(false) }
+
+    val analise = remember(textoLista, produtosExistentes) {
+        analisarTextoImportacao(textoLista, produtosExistentes)
+    }
+    val qtdNovos = analise.validos.count { it.idExistente == null }
+    val qtdAtualizados = analise.validos.count { it.idExistente != null }
+
+    AlertDialog(
+        onDismissRequest = { if (!importando) onDismiss() },
+        title = { Text("Importar Lista de Produtos") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Cole 1 produto por linha no formato:\nNome; Preço; Unidade; QtdCaixa; Categoria",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = textoLista,
+                    onValueChange = { textoLista = it },
+                    label = { Text("Lista de produtos") },
+                    placeholder = {
+                        Text(
+                            "Clorofina 5L; 134,90; CX; 12; Águas Sanitárias\nLava Roupas 1L; 7,99; UN; 1; Lava Roupas",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    minLines = 6,
+                    maxLines = 10,
+                    enabled = !importando,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (textoLista.isNotBlank()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Prontos: ${analise.validos.size} ($qtdNovos novo(s), $qtdAtualizados atualização(ões))",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (analise.linhasInvalidas.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${analise.linhasInvalidas.size} linha(s) ignorada(s) — ex.: ${analise.linhasInvalidas.first()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = analise.validos.isNotEmpty() && !importando,
+                onClick = {
+                    importando = true
+                    onConfirmarImportacao(analise.validos)
+                }
+            ) {
+                Text(
+                    if (importando) "Importando..."
+                    else "Importar (${analise.validos.size})"
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !importando,
+                onClick = onDismiss
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 @Composable

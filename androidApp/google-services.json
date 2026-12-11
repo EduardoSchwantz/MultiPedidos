@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1082064250186",
+    "project_id": "multipedidos-2e5d6",
+    "storage_bucket": "multipedidos-2e5d6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1082064250186:android:94fa281acd6992c40c8db3",
+        "android_client_info": {
+          "package_name": "com.multipedidos.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyArLJgyue4gBhxrJhFv0FJZFchmsZNPnfc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

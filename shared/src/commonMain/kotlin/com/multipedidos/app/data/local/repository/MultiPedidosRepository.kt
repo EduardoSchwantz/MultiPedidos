@@ -12,10 +12,11 @@ import kotlinx.coroutines.flow.Flow
 
 data class ItemCarrinho(
     val produto: ProdutoEntity,
-    val quantidade: Int
+    val quantidade: Int,
+    val valorUnitarioCentavos: Long = produto.valorUnitarioCentavos
 ) {
     val subtotalCentavos: Long
-        get() = produto.valorUnitarioCentavos * quantidade
+        get() = valorUnitarioCentavos * quantidade
 }
 
 interface MultiPedidosRepository {
@@ -42,7 +43,8 @@ interface MultiPedidosRepository {
     suspend fun finalizarPedido(
         clienteId: String,
         itens: List<ItemCarrinho>,
-        observacao: String = ""
+        observacao: String = "",
+        criadoPorUid: String = ""
     ): PedidoCompleto
 
     suspend fun atualizarPedido(
@@ -53,7 +55,7 @@ interface MultiPedidosRepository {
 
     suspend fun removerPedido(id: String)
 
-    fun listarPedidos(): Flow<List<PedidoCompleto>>
+    fun listarPedidos(usuarioUid: String? = null): Flow<List<PedidoCompleto>>
 }
 
 class LocalMultiPedidosRepository(
@@ -136,7 +138,8 @@ class LocalMultiPedidosRepository(
     override suspend fun finalizarPedido(
         clienteId: String,
         itens: List<ItemCarrinho>,
-        observacao: String
+        observacao: String,
+        criadoPorUid: String
     ): PedidoCompleto {
         val itensValidos = itens.filter { it.quantidade > 0 }
         require(itensValidos.isNotEmpty()) { "O pedido precisa ter pelo menos um item." }
@@ -152,7 +155,7 @@ class LocalMultiPedidosRepository(
                 nomeProdutoNaVenda = item.produto.nome,
                 unidadeNaVenda = item.produto.unidade,
                 quantidade = item.quantidade,
-                valorUnitarioCentavos = item.produto.valorUnitarioCentavos,
+                valorUnitarioCentavos = item.valorUnitarioCentavos,
                 subtotalCentavos = item.subtotalCentavos
             )
         }
@@ -160,6 +163,7 @@ class LocalMultiPedidosRepository(
         val pedidoEntity = PedidoEntity(
             id = pedidoId,
             clienteId = clienteId,
+            criadoPorUid = criadoPorUid,
             dataHoraMillis = agora,
             valorTotalCentavos = itensEntity.sumOf { it.subtotalCentavos },
             observacao = observacao.trim(),
@@ -194,7 +198,7 @@ class LocalMultiPedidosRepository(
                 nomeProdutoNaVenda = item.produto.nome,
                 unidadeNaVenda = item.produto.unidade,
                 quantidade = item.quantidade,
-                valorUnitarioCentavos = item.produto.valorUnitarioCentavos,
+                valorUnitarioCentavos = item.valorUnitarioCentavos,
                 subtotalCentavos = item.subtotalCentavos
             )
         }
@@ -218,7 +222,11 @@ class LocalMultiPedidosRepository(
         pedidoDao.removerLogicamente(id = id, agoraMillis = agoraMillis())
     }
 
-    override fun listarPedidos(): Flow<List<PedidoCompleto>> {
-        return pedidoDao.listarPedidosCompletos()
+    override fun listarPedidos(usuarioUid: String?): Flow<List<PedidoCompleto>> {
+        return if (usuarioUid.isNullOrBlank()) {
+            pedidoDao.listarPedidosCompletos()
+        } else {
+            pedidoDao.listarPedidosCompletosPorUsuario(usuarioUid)
+        }
     }
 }

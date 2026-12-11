@@ -22,6 +22,7 @@ import androidx.room3.Relation
 data class PedidoEntity(
     @PrimaryKey val id: String,
     val clienteId: String,
+    val criadoPorUid: String = "",
     val dataHoraMillis: Long,
     val valorTotalCentavos: Long,
     val observacao: String = "",

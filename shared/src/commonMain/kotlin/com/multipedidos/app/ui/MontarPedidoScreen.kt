@@ -1,6 +1,7 @@
 package com.multipedidos.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,17 +58,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.multipedidos.app.data.local.entity.ClienteEntity
 import com.multipedidos.app.data.local.entity.PedidoCompleto
+import com.multipedidos.app.data.local.entity.ProdutoEntity
 import com.multipedidos.app.data.repository.ItemCarrinho
 import com.multipedidos.app.data.repository.MultiPedidosRepository
 import com.multipedidos.app.platform.NotaPedidoPdfService
 import com.multipedidos.app.util.formatarCnpj
 import com.multipedidos.app.util.formatarReais
+import com.multipedidos.app.util.paraCentavosOuNull
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MontarPedidoScreen(
     cliente: ClienteEntity,
+    usuarioUid: String,
     repository: MultiPedidosRepository,
     pdfService: NotaPedidoPdfService,
     pedidoParaEditar: PedidoCompleto? = null,
@@ -85,10 +90,15 @@ fun MontarPedidoScreen(
     val mapaInicial: Map<String, Int> = remember(chaveTela) {
         pedidoParaEditar?.itens?.associate { it.produtoId to it.quantidade } ?: emptyMap()
     }
+    val mapaPrecosInicial: Map<String, Long> = remember(chaveTela) {
+        pedidoParaEditar?.itens?.associate { it.produtoId to it.valorUnitarioCentavos } ?: emptyMap()
+    }
 
     var buscaProduto by remember { mutableStateOf("") }
     var categoriaSelecionada: String? by remember { mutableStateOf(null) }
     var quantidades by remember(chaveTela) { mutableStateOf(mapaInicial) }
+    var precosPersonalizados by remember(chaveTela) { mutableStateOf(mapaPrecosInicial) }
+    var produtoEditandoPreco: ProdutoEntity? by remember { mutableStateOf(null) }
     var observacao by remember(chaveTela) {
         mutableStateOf(pedidoParaEditar?.pedido?.observacao ?: "")
     }
@@ -116,10 +126,19 @@ fun MontarPedidoScreen(
         }
     }
 
-    val itensCarrinho = remember(produtos, quantidades) {
+    val itensCarrinho = remember(produtos, quantidades, precosPersonalizados) {
         produtos.mapNotNull { produto ->
             val qtd = quantidades[produto.id] ?: 0
-            if (qtd > 0) ItemCarrinho(produto, qtd) else null
+            if (qtd > 0) {
+                val precoEfetivo = precosPersonalizados[produto.id] ?: produto.valorUnitarioCentavos
+                ItemCarrinho(
+                    produto = produto,
+                    quantidade = qtd,
+                    valorUnitarioCentavos = precoEfetivo
+                )
+            } else {
+                null
+            }
         }
     }
 
@@ -285,8 +304,15 @@ fun MontarPedidoScreen(
                 ) {
                     items(produtosFiltrados, key = { it.id }) { produto ->
                         val qtd = quantidades[produto.id] ?: 0
-                        val subtotal = produto.valorUnitarioCentavos * qtd
+                        val precoEfetivo = precosPersonalizados[produto.id] ?: produto.valorUnitarioCentavos
+                        val precoAlterado = precoEfetivo != produto.valorUnitarioCentavos
+                        val subtotal = precoEfetivo * qtd
                         val textoQuantidade = if (qtd == 0) "" else qtd.toString()
+                        val valorUnidadeCaixaEfetivo = if (produto.unidadesPorCaixa > 1) {
+                            (precoEfetivo.toDouble() / produto.unidadesPorCaixa).roundToLong()
+                        } else {
+                            precoEfetivo
+                        }
 
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -306,14 +332,37 @@ fun MontarPedidoScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .clickable { produtoEditandoPreco = produto }
+                                    ) {
+                                        Text(
+                                            text = "${precoEfetivo.formatarReais()} / ${produto.unidade}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (precoAlterado) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (precoAlterado) {
+                                                MaterialTheme.colorScheme.tertiary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                        Text(
+                                            text = if (precoAlterado) "• Editar preço (alterado)" else "• Alterar preço",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                     Text(
-                                        text = "${produto.valorUnitarioCentavos.formatarReais()} / ${produto.unidade} • ${produto.categoria}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = produto.categoria,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (produto.unidadesPorCaixa > 1) {
                                         Text(
-                                            text = "${produto.unidadesPorCaixa} un • ${produto.valorPorUnidadeNaCaixaCentavos.formatarReais()}/un",
+                                            text = "${produto.unidadesPorCaixa} un • ${valorUnidadeCaixaEfetivo.formatarReais()}/un",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.secondary
                                         )
@@ -418,6 +467,28 @@ fun MontarPedidoScreen(
         }
     }
 
+    val produtoPrecoAlvo = produtoEditandoPreco
+    if (produtoPrecoAlvo != null) {
+        val precoAtualNoPedido = precosPersonalizados[produtoPrecoAlvo.id]
+            ?: produtoPrecoAlvo.valorUnitarioCentavos
+
+        EditarPrecoPedidoDialog(
+            produto = produtoPrecoAlvo,
+            precoAtualCentavos = precoAtualNoPedido,
+            onDismiss = { produtoEditandoPreco = null },
+            onAplicar = { novoPrecoCentavos ->
+                precosPersonalizados = precosPersonalizados.toMutableMap().apply {
+                    if (novoPrecoCentavos == produtoPrecoAlvo.valorUnitarioCentavos) {
+                        remove(produtoPrecoAlvo.id)
+                    } else {
+                        put(produtoPrecoAlvo.id, novoPrecoCentavos)
+                    }
+                }
+                produtoEditandoPreco = null
+            }
+        )
+    }
+
     if (exibirResumo) {
         AlertDialog(
             onDismissRequest = { if (!salvando) exibirResumo = false },
@@ -444,11 +515,17 @@ fun MontarPedidoScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "${item.quantidade} ${item.produto.unidade} x ${item.produto.nome}",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "${item.quantidade} ${item.produto.unidade} x ${item.produto.nome}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "Unit.: ${item.valorUnitarioCentavos.formatarReais()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
                                 text = item.subtotalCentavos.formatarReais(),
                                 style = MaterialTheme.typography.bodySmall,
@@ -506,7 +583,8 @@ fun MontarPedidoScreen(
                                 repository.finalizarPedido(
                                     clienteId = cliente.id,
                                     itens = itensCarrinho,
-                                    observacao = observacao
+                                    observacao = observacao,
+                                    criadoPorUid = usuarioUid
                                 )
                             }
 
@@ -587,4 +665,116 @@ fun MontarPedidoScreen(
             }
         )
     }
+}
+
+@Composable
+private fun EditarPrecoPedidoDialog(
+    produto: ProdutoEntity,
+    precoAtualCentavos: Long,
+    onDismiss: () -> Unit,
+    onAplicar: (Long) -> Unit
+) {
+    val textoInicial = remember(produto.id, precoAtualCentavos) {
+        val reais = precoAtualCentavos / 100
+        val centavos = (precoAtualCentavos % 100).toString().padStart(2, '0')
+        "$reais,$centavos"
+    }
+
+    var precoTexto by remember(produto.id, precoAtualCentavos) { mutableStateOf(textoInicial) }
+    var erro: String? by remember { mutableStateOf(null) }
+
+    val centavosDigitados = precoTexto.paraCentavosOuNull()
+    val valorUnitarioCaixa: Long? = if (
+        produto.unidadesPorCaixa > 1 && centavosDigitados != null && centavosDigitados > 0L
+    ) {
+        (centavosDigitados.toDouble() / produto.unidadesPorCaixa).roundToLong()
+    } else {
+        null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Alterar valor neste pedido") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = produto.nome,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Preço padrão do catálogo: ${produto.valorUnitarioCentavos.formatarReais()} / ${produto.unidade}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = precoTexto,
+                    onValueChange = { precoTexto = it; erro = null },
+                    label = { Text("Novo valor por ${produto.unidade} (ex: 129,90)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (valorUnitarioCaixa != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    ) {
+                        Text(
+                            text = "Fica ${valorUnitarioCaixa.formatarReais()} / un (${produto.unidadesPorCaixa} un)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (precoAtualCentavos != produto.valorUnitarioCentavos) {
+                    TextButton(
+                        onClick = { onAplicar(produto.valorUnitarioCentavos) },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Restaurar preço padrão (${produto.valorUnitarioCentavos.formatarReais()})")
+                    }
+                }
+
+                Text(
+                    text = "Esta alteração vale apenas para este pedido e não muda o catálogo.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (erro != null) {
+                    Text(
+                        text = erro!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val centavos = precoTexto.paraCentavosOuNull()
+                    if (centavos == null || centavos <= 0L) {
+                        erro = "Informe um valor válido maior que zero."
+                    } else {
+                        onAplicar(centavos)
+                    }
+                }
+            ) {
+                Text("Aplicar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
 }

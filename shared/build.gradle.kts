@@ -46,6 +46,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
+            api(project.dependencies.platform(libs.firebase.bom))
+            api(libs.firebase.firestore)
+            api(libs.firebase.auth)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

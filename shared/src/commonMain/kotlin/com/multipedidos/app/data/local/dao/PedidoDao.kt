@@ -53,6 +53,32 @@ interface PedidoDao {
     fun listarPedidosCompletos(): Flow<List<PedidoCompleto>>
 
     @Transaction
+    @Query(
+        """
+        SELECT * FROM pedidos
+        WHERE deletadoEm IS NULL AND criadoPorUid = :uid
+        ORDER BY dataHoraMillis DESC
+        """
+    )
+    fun listarPedidosCompletosPorUsuario(uid: String): Flow<List<PedidoCompleto>>
+
+    @Transaction
     @Query("SELECT * FROM pedidos WHERE id = :pedidoId LIMIT 1")
     suspend fun buscarPedidoCompleto(pedidoId: String): PedidoCompleto?
+
+    @Query("SELECT * FROM pedidos WHERE id = :pedidoId LIMIT 1")
+    suspend fun buscarPedidoPorId(pedidoId: String): PedidoEntity?
+
+    @Transaction
+    @Query("SELECT * FROM pedidos WHERE pendenteSync = 1")
+    suspend fun listarPendentesSync(): List<PedidoCompleto>
+
+    @Query(
+        """
+        UPDATE pedidos
+        SET pendenteSync = 0, criadoPorUid = :donoUid
+        WHERE id = :id AND atualizadoEm = :atualizadoEm
+        """
+    )
+    suspend fun marcarSincronizado(id: String, atualizadoEm: Long, donoUid: String)
 }

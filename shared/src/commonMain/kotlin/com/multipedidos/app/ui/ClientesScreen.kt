@@ -46,6 +46,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun ClientesScreen(
     repository: MultiPedidosRepository,
+    ehAdmin: Boolean,
+    sincronizando: Boolean,
+    onSincronizar: () -> Unit,
+    onSair: () -> Unit,
+    onDadosAlterados: () -> Unit,
     onSelecionarCliente: (ClienteEntity) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -55,20 +60,32 @@ fun ClientesScreen(
     }.collectAsState(initial = emptyList())
 
     var exibirDialogoCadastro by remember { mutableStateOf(false) }
-    var clienteEmEdicao by remember { mutableStateOf<ClienteEntity?>(null) }
+    var clienteEmEdicao: ClienteEntity? by remember { mutableStateOf(null) }
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Clientes") })
+            TopAppBar(
+                title = { Text(if (ehAdmin) "Clientes (Admin)" else "Clientes") },
+                actions = {
+                    TextButton(enabled = !sincronizando, onClick = onSincronizar) {
+                        Text(if (sincronizando) "Sync..." else "Sync")
+                    }
+                    TextButton(onClick = onSair) {
+                        Text("Sair")
+                    }
+                }
+            )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    clienteEmEdicao = null
-                    exibirDialogoCadastro = true
+            if (ehAdmin) {
+                FloatingActionButton(
+                    onClick = {
+                        clienteEmEdicao = null
+                        exibirDialogoCadastro = true
+                    }
+                ) {
+                    Text("+ Novo", modifier = Modifier.padding(horizontal = 16.dp))
                 }
-            ) {
-                Text("+ Novo", modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
     ) { innerPadding ->
@@ -94,10 +111,10 @@ fun ClientesScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (busca.isBlank()) {
-                            "Nenhum cliente cadastrado.\nToque em \"+ Novo\" para começar."
-                        } else {
-                            "Nenhum cliente encontrado para \"$busca\"."
+                        text = when {
+                            busca.isNotBlank() -> "Nenhum cliente encontrado para \"$busca\"."
+                            ehAdmin -> "Nenhum cliente cadastrado.\nToque em \"+ Novo\" para começar."
+                            else -> "Nenhum cliente disponível.\nToque em \"Sync\" para baixar a lista."
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -141,23 +158,28 @@ fun ClientesScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End
                                 ) {
-                                    TextButton(
-                                        onClick = {
-                                            clienteEmEdicao = cliente
-                                            exibirDialogoCadastro = true
+                                    if (ehAdmin) {
+                                        TextButton(
+                                            onClick = {
+                                                clienteEmEdicao = cliente
+                                                exibirDialogoCadastro = true
+                                            }
+                                        ) {
+                                            Text("Editar")
                                         }
-                                    ) {
-                                        Text("Editar")
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch { repository.removerCliente(cliente.id) }
+                                        TextButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    repository.removerCliente(cliente.id)
+                                                    onDadosAlterados()
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "Excluir",
+                                                color = MaterialTheme.colorScheme.error
+                                            )
                                         }
-                                    ) {
-                                        Text(
-                                            text = "Excluir",
-                                            color = MaterialTheme.colorScheme.error
-                                        )
                                     }
                                     Button(onClick = { onSelecionarCliente(cliente) }) {
                                         Text("Novo Pedido")
@@ -171,7 +193,7 @@ fun ClientesScreen(
         }
     }
 
-    if (exibirDialogoCadastro) {
+    if (ehAdmin && exibirDialogoCadastro) {
         ClienteFormDialog(
             clienteInicial = clienteEmEdicao,
             onDismiss = { exibirDialogoCadastro = false },
@@ -184,6 +206,7 @@ fun ClientesScreen(
                         idExistente = clienteEmEdicao?.id
                     )
                     exibirDialogoCadastro = false
+                    onDadosAlterados()
                 }
             }
         )
@@ -199,7 +222,7 @@ private fun ClienteFormDialog(
     var nome by remember { mutableStateOf(clienteInicial?.nome ?: "") }
     var cnpj by remember { mutableStateOf(clienteInicial?.cnpj ?: "") }
     var endereco by remember { mutableStateOf(clienteInicial?.endereco ?: "") }
-    var erro by remember { mutableStateOf<String?>(null) }
+    var erro: String? by remember { mutableStateOf(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
