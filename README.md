@@ -6,7 +6,7 @@ Aplicativo comercial para criação e gestão de pedidos de venda, desenvolvido 
 
 ## Telas do Aplicativo
 
-![Telas do Aplicativo MultiPedidos](docs/prints/telas_multipedidos.png)
+![Telas do Aplicativo MultiPedidos](docs/prints/telas_multipedidos.jpeg)
 *Fluxo do sistema: 1. Seleção de Clientes (com busca por CNPJ) • 2. Catálogo de Produtos por Categoria • 3. Confirmação e Ajuste de Pedido • 4. Histórico e Emissão de Notas em PDF.*
 
 ---
